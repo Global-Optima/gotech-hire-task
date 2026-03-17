@@ -1,4 +1,9 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
+import { Message } from './message.entity';
+
+export enum UserRole {
+  USER = 'user',
+}
 
 @Entity('users')
 export class User {
@@ -6,14 +11,17 @@ export class User {
   id: number;
 
   @Column({ unique: true })
-  username: string; // should have @Index() for query performance
+  username: string;
 
-  @Column()
-  password: string; // should have @Exclude() to prevent accidental exposure
+  @Column({ select: false })
+  password: string;
 
-  @Column({ default: 'user' })
-  role: string; // should be an enum
+  @Column({ type: 'varchar', default: UserRole.USER })
+  role: UserRole;
 
   @CreateDateColumn()
   createdAt: Date;
+
+  @OneToMany(() => Message, (message) => message.user)
+  messages: Message[];
 }

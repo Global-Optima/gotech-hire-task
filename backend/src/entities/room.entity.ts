@@ -1,4 +1,5 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
+import { Message } from './message.entity';
 
 @Entity('rooms')
 export class Room {
@@ -13,4 +14,7 @@ export class Room {
 
   @CreateDateColumn()
   createdAt: Date;
+
+  @OneToMany(() => Message, (message) => message.room)
+  messages: Message[];
 }
