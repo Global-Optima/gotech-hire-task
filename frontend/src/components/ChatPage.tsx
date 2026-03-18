@@ -1,268 +1,167 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Socket } from 'socket.io-client';
-import RoomList from './RoomList';
-import MessageItem from './MessageItem';
-import Header from '../class-components/Header.class';
-
-interface Room {
-  id: number;
-  name: string;
-  description?: string;
-}
-
-interface Message {
-  id: number;
-  content: string;
-  username: string;
-  senderName: string;
-  createdAt: string;
-}
+import { API_URL, MESSAGE_PAGE_LIMIT } from '../config';
+import { AuthSession, ChatMessage, PaginatedMessagesResponse, Room } from '../types/chat';
+import ChatRoomPanel from './ChatRoomPanel';
+import RoomSidebar from './RoomSidebar';
 
 interface Props {
-  token: string;
-  userId: number;
-  socket: Socket;
-  apiUrl: string;
+  session: AuthSession;
+  socket: Socket | null;
   onLogout: () => void;
 }
 
-export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Props) {
-  const [rooms, setRooms] = useState<any[]>([]);
+export default function ChatPage({ session, socket, onLogout }: Props) {
+  const [rooms, setRooms] = useState<Room[]>([]);
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(null);
-  const [messages, setMessages] = useState<any[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [newMessage, setNewMessage] = useState('');
-  const [newRoomName, setNewRoomName] = useState('');
-  const [newRoomDesc, setNewRoomDesc] = useState('');
-  const [showCreateRoom, setShowCreateRoom] = useState(false);
-  const [username, setUsername] = useState('');
   const [isConnected, setIsConnected] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
-
-  // FLAW: hardcoded URL (occurrence 4 of 4) - should use apiUrl prop
-  const HARDCODED_API = 'http://localhost:3000';
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [nextCursor, setNextCursor] = useState<number | null>(null);
 
   useEffect(() => {
-    fetchRooms();
-    fetchCurrentUser();
+    void fetchRooms();
+  }, []);
 
-    socket.on('connect', () => {
-      setIsConnected(true);
-    });
-
-    socket.on('disconnect', () => {
+  useEffect(() => {
+    if (!socket) {
       setIsConnected(false);
-    });
-
-    // FLAW: on every WS message, re-fetches ALL messages via REST instead of just appending
-    socket.on('newMessage', (message: any) => {
-      console.log('New message received:', message);
-      // should just be: setMessages(prev => [...prev, message]);
-      if (selectedRoom) {
-        fetchMessages(selectedRoom.id); // re-fetches everything!
-      }
-    });
-
-    // FLAW: no socket.off() cleanup - causes memory leaks and duplicate handlers
-    // return () => { socket.off('newMessage'); socket.off('connect'); socket.off('disconnect'); };
-  }, []); // FLAW: missing deps [selectedRoom] - stale closure
-
-  const fetchCurrentUser = async () => {
-    // fetches all users just to find current user's username - very inefficient
-    const res = await fetch(`${HARDCODED_API}/users`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const users = await res.json();
-    const currentUser = users.find((u: any) => u.id === userId);
-    if (currentUser) {
-      setUsername(currentUser.username);
+      return;
     }
-  };
+
+    setIsConnected(socket.connected);
+
+    const handleConnect = () => setIsConnected(true);
+    const handleDisconnect = () => setIsConnected(false);
+    const handleNewMessage = (message: ChatMessage) => {
+      setMessages((currentMessages) => {
+        const exists = currentMessages.some((currentMessage) => currentMessage.id === message.id);
+        return exists ? currentMessages : [...currentMessages, message];
+      });
+    };
+
+    socket.on('connect', handleConnect);
+    socket.on('disconnect', handleDisconnect);
+    socket.on('newMessage', handleNewMessage);
+
+    return () => {
+      socket.off('connect', handleConnect);
+      socket.off('disconnect', handleDisconnect);
+      socket.off('newMessage', handleNewMessage);
+    };
+  }, [socket]);
 
   const fetchRooms = async () => {
-    const res = await fetch(`${HARDCODED_API}/chat/rooms`, {
-      headers: { Authorization: `Bearer ${token}` },
+    const res = await fetch(`${API_URL}/chat/rooms`, {
+      headers: { Authorization: `Bearer ${session.token}` },
     });
     const data = await res.json();
     setRooms(data);
   };
 
-  const fetchMessages = async (roomId: number) => {
+  useEffect(() => {
+    if (!selectedRoom || !socket) {
+      return;
+    }
+
+    socket.emit('joinRoom', { roomId: selectedRoom.id });
+
+    return () => {
+      socket.emit('leaveRoom', { roomId: selectedRoom.id });
+    };
+  }, [socket, selectedRoom]);
+
+  useEffect(() => {
+    if (!selectedRoom) {
+      setMessages([]);
+      setNextCursor(null);
+      setHasMoreMessages(false);
+      return;
+    }
+
+    void fetchMessages(selectedRoom.id);
+  }, [selectedRoom]);
+
+  const fetchMessages = async (roomId: number, beforeId?: number) => {
     setLoadingMessages(true);
-    const res = await fetch(`${HARDCODED_API}/chat/rooms/${roomId}/messages`, {
-      headers: { Authorization: `Bearer ${token}` },
+    const query = new URLSearchParams({ limit: String(MESSAGE_PAGE_LIMIT) });
+
+    if (beforeId) {
+      query.set('beforeId', String(beforeId));
+    }
+
+    const res = await fetch(`${API_URL}/chat/rooms/${roomId}/messages?${query.toString()}`, {
+      headers: { Authorization: `Bearer ${session.token}` },
     });
-    const data = await res.json();
-    setMessages(data);
+    const data: PaginatedMessagesResponse = await res.json();
+    setMessages((currentMessages) => (beforeId ? [...data.items, ...currentMessages] : data.items));
+    setHasMoreMessages(data.hasMore);
+    setNextCursor(data.nextCursor);
     setLoadingMessages(false);
   };
 
   const handleRoomSelect = (room: Room) => {
-    if (selectedRoom) {
-      socket.emit('leaveRoom', { roomId: selectedRoom.id });
-    }
     setSelectedRoom(room);
-    socket.emit('joinRoom', { roomId: room.id });
-    fetchMessages(room.id);
   };
 
-  const handleSendMessage = async () => {
-    if (!newMessage.trim() || !selectedRoom) return;
+  const handleLoadOlderMessages = async () => {
+    if (!selectedRoom || !nextCursor) {
+      return;
+    }
+
+    await fetchMessages(selectedRoom.id, nextCursor);
+  };
+
+  const handleSendMessage = () => {
+    if (!newMessage.trim() || !selectedRoom || !socket) {
+      return;
+    }
 
     socket.emit('sendMessage', {
       roomId: selectedRoom.id,
-      userId,              // FLAW: client supplies userId - no server-side verification
       content: newMessage,
-      senderName: username,
     });
-
     setNewMessage('');
   };
 
-  const handleCreateRoom = async () => {
-    if (!newRoomName.trim()) return;
-
-    await fetch(`${HARDCODED_API}/chat/rooms`, {
+  const handleCreateRoom = async (name: string, description: string) => {
+    await fetch(`${API_URL}/chat/rooms`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${session.token}`,
       },
-      body: JSON.stringify({ name: newRoomName, description: newRoomDesc }),
+      body: JSON.stringify({ name, description }),
     });
-
-    setNewRoomName('');
-    setNewRoomDesc('');
-    setShowCreateRoom(false);
-    fetchRooms();
-  };
-
-  const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      handleSendMessage();
-    }
-  };
-
-  // inline styles duplicated throughout - no CSS modules or styled-components
-  const containerStyle: React.CSSProperties = {
-    display: 'flex',
-    height: '100vh',
-    fontFamily: 'Arial, sans-serif',
-  };
-
-  const sidebarStyle: React.CSSProperties = {
-    width: '250px',
-    borderRight: '1px solid #ddd',
-    display: 'flex',
-    flexDirection: 'column',
-    padding: '10px',
-    backgroundColor: '#f5f5f5',
-  };
-
-  const mainStyle: React.CSSProperties = {
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-  };
-
-  const messagesStyle: React.CSSProperties = {
-    flex: 1,
-    overflowY: 'auto',
-    padding: '10px',
-  };
-
-  const inputAreaStyle: React.CSSProperties = {
-    display: 'flex',
-    padding: '10px',
-    borderTop: '1px solid #ddd',
-    gap: '10px',
+    await fetchRooms();
   };
 
   return (
-    <div style={containerStyle}>
-      <div style={sidebarStyle}>
-        <Header username={username} isConnected={isConnected} onLogout={onLogout} />
+    <div style={{ display: 'flex', height: '100vh', fontFamily: 'Arial, sans-serif' }}>
+      <RoomSidebar
+        rooms={rooms}
+        selectedRoom={selectedRoom}
+        username={session.username}
+        isConnected={isConnected}
+        onLogout={onLogout}
+        onSelectRoom={handleRoomSelect}
+        onCreateRoom={handleCreateRoom}
+      />
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-          <h3 style={{ margin: 0 }}>Rooms</h3>
-          <button onClick={() => setShowCreateRoom(!showCreateRoom)} style={{ fontSize: '20px', cursor: 'pointer', border: 'none', background: 'none' }}>+</button>
-        </div>
-
-        {showCreateRoom && (
-          <div style={{ marginBottom: '10px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-            <input
-              placeholder="Room name"
-              value={newRoomName}
-              onChange={e => setNewRoomName(e.target.value)}
-              style={{ padding: '5px' }}
-            />
-            <input
-              placeholder="Description (optional)"
-              value={newRoomDesc}
-              onChange={e => setNewRoomDesc(e.target.value)}
-              style={{ padding: '5px' }}
-            />
-            <button onClick={handleCreateRoom} style={{ padding: '5px', cursor: 'pointer' }}>Create</button>
-          </div>
-        )}
-
-        {/* Prop drilling: passing token, socket, apiUrl down just to pass further */}
-        <RoomList
-          rooms={rooms}
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+        <ChatRoomPanel
           selectedRoom={selectedRoom}
-          onSelectRoom={handleRoomSelect}
-          token={token}
-          socket={socket}
-          apiUrl={apiUrl}
+          messages={messages}
+          loadingMessages={loadingMessages}
+          hasMoreMessages={hasMoreMessages}
+          currentUserId={session.userId}
+          newMessage={newMessage}
+          onMessageChange={setNewMessage}
+          onSendMessage={handleSendMessage}
+          onLoadOlderMessages={handleLoadOlderMessages}
         />
-      </div>
-
-      <div style={mainStyle}>
-        {selectedRoom ? (
-          <>
-            <div style={{ padding: '10px', borderBottom: '1px solid #ddd', backgroundColor: '#f9f9f9' }}>
-              <h3 style={{ margin: 0 }}>#{selectedRoom.name}</h3>
-              {selectedRoom.description && <p style={{ margin: '5px 0 0', color: '#666', fontSize: '14px' }}>{selectedRoom.description}</p>}
-            </div>
-
-            <div style={messagesStyle}>
-              {loadingMessages ? (
-                <p>Loading messages...</p>
-              ) : (
-                messages.map((msg, index) => (
-                  // FLAW: using array index as key
-                  <MessageItem
-                    key={index}
-                    message={msg}
-                    isOwn={msg.user_id === userId}
-                    token={token}
-                    socket={socket}
-                    apiUrl={apiUrl}
-                  />
-                ))
-              )}
-            </div>
-
-            <div style={inputAreaStyle}>
-              <input
-                value={newMessage}
-                onChange={e => setNewMessage(e.target.value)}
-                onKeyPress={handleKeyPress}
-                placeholder="Type a message..."
-                style={{ flex: 1, padding: '8px', fontSize: '16px' }}
-              />
-              <button
-                onClick={handleSendMessage}
-                style={{ padding: '8px 16px', fontSize: '16px', cursor: 'pointer' }}
-              >
-                Send
-              </button>
-            </div>
-          </>
-        ) : (
-          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flex: 1 }}>
-            <p style={{ color: '#666' }}>Select a room to start chatting</p>
-          </div>
-        )}
       </div>
     </div>
   );

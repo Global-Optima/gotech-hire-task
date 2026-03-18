@@ -1,47 +1,87 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { io } from 'socket.io-client';
+import { io, Socket } from 'socket.io-client';
 import LoginPage from './components/LoginPage';
 import RegisterPage from './components/RegisterPage';
 import ChatPage from './components/ChatPage';
+import { SOCKET_URL, STORAGE_KEYS } from './config';
+import { AuthSession } from './types/chat';
 
-// FLAW: hardcoded URL (occurrence 1 of 4)
-const API_URL = 'http://localhost:3000';
+function readStoredSession(): AuthSession | null {
+  const token = localStorage.getItem(STORAGE_KEYS.token);
+  const userId = localStorage.getItem(STORAGE_KEYS.userId);
+  const username = localStorage.getItem(STORAGE_KEYS.username);
+
+  if (!token || !userId || !username) {
+    return null;
+  }
+
+  return {
+    token,
+    userId: Number.parseInt(userId, 10),
+    username,
+  };
+}
 
 export default function App() {
-  const [token, setToken] = useState<string | null>(localStorage.getItem('token'));
-  const [userId, setUserId] = useState<number | null>(
-    localStorage.getItem('userId') ? parseInt(localStorage.getItem('userId')!) : null
-  );
+  const [session, setSession] = useState<AuthSession | null>(() => readStoredSession());
+  const [socket, setSocket] = useState<Socket | null>(null);
 
-  // FLAW: socket created on every render, not in useRef
-  const socket = io('http://localhost:3000');
+  useEffect(() => {
+    if (!session) {
+      setSocket((currentSocket) => {
+        currentSocket?.disconnect();
+        return null;
+      });
+      return;
+    }
 
-  const handleLogin = (newToken: string, newUserId: number) => {
-    localStorage.setItem('token', newToken);
-    localStorage.setItem('userId', String(newUserId));
-    setToken(newToken);
-    setUserId(newUserId);
+    const nextSocket = io(SOCKET_URL, {
+      autoConnect: false,
+      auth: {
+        token: session.token,
+      },
+    });
+
+    nextSocket.connect();
+    setSocket(nextSocket);
+
+    return () => {
+      nextSocket.disconnect();
+      setSocket((currentSocket) => (currentSocket === nextSocket ? null : currentSocket));
+    };
+  }, [session]);
+
+  const handleLogin = (nextSession: AuthSession) => {
+    localStorage.setItem(STORAGE_KEYS.token, nextSession.token);
+    localStorage.setItem(STORAGE_KEYS.userId, String(nextSession.userId));
+    localStorage.setItem(STORAGE_KEYS.username, nextSession.username);
+    setSession(nextSession);
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('userId');
-    setToken(null);
-    setUserId(null);
+    localStorage.removeItem(STORAGE_KEYS.token);
+    localStorage.removeItem(STORAGE_KEYS.userId);
+    localStorage.removeItem(STORAGE_KEYS.username);
+    setSession(null);
   };
 
   return (
-    // No ErrorBoundary wrapping the app
     <BrowserRouter>
       <Routes>
-        <Route path="/login" element={token ? <Navigate to="/chat" /> : <LoginPage onLogin={handleLogin} />} />
-        <Route path="/register" element={token ? <Navigate to="/chat" /> : <RegisterPage onLogin={handleLogin} />} />
+        <Route path="/login" element={session ? <Navigate to="/chat" /> : <LoginPage onLogin={handleLogin} />} />
+        <Route path="/register" element={session ? <Navigate to="/chat" /> : <RegisterPage onLogin={handleLogin} />} />
         <Route
           path="/chat"
-          element={token ? <ChatPage token={token} userId={userId!} socket={socket} apiUrl={API_URL} onLogout={handleLogout} /> : <Navigate to="/login" />}
+          element={
+            session ? (
+              <ChatPage session={session} socket={socket} onLogout={handleLogout} />
+            ) : (
+              <Navigate to="/login" />
+            )
+          }
         />
-        <Route path="*" element={<Navigate to={token ? '/chat' : '/login'} />} />
+        <Route path="*" element={<Navigate to={session ? '/chat' : '/login'} />} />
       </Routes>
     </BrowserRouter>
   );

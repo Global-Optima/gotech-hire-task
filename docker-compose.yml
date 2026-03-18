@@ -27,7 +27,8 @@ services:
       DB_USER: postgres
       DB_PASSWORD: postgres
       DB_NAME: chatdb
-      # JWT_SECRET intentionally omitted - hardcoded in source as a flaw
+      JWT_SECRET: change-me-in-production
+      FRONTEND_ORIGIN: http://localhost:5173
     depends_on:
       postgres:
         condition: service_healthy
@@ -36,6 +37,9 @@ services:
     build: ./frontend
     ports:
       - '5173:5173'
+    environment:
+      VITE_API_URL: http://localhost:3000
+      VITE_SOCKET_URL: http://localhost:3000
     depends_on:
       - backend
 
