@@ -18,7 +18,7 @@ export class UserService {
   ) {}
 
   async getCurrentUser(userId: number): Promise<UserSafeData | null> {
-    const user = await this.userRepository.findOne({ where: { id } });
+    const user = await this.userRepository.findOne({ where: { id: userId } });
     if (!user) return null;
     
     return {

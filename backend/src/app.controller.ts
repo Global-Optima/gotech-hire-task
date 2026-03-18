@@ -56,4 +56,9 @@ export class AppController {
       throw new HttpException('Authentication failed', HttpStatus.UNAUTHORIZED);
     }
   }
+
+  @Get('users')
+  async getUsers(): Promise<UserSafeData[]> {
+    return this.userService.getAllUsers();
+  }
 }

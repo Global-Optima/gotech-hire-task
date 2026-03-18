@@ -10,7 +10,10 @@ import { Room } from '../entities/room.entity';
 import { User } from '../entities/user.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Message, Room, User]), AuthModule],
+  imports: [
+    TypeOrmModule.forFeature([Message, Room, User]),
+    AuthModule,
+  ],
   controllers: [ChatController],
   providers: [MessageService, RoomService, ChatGateway],
   exports: [MessageService, RoomService],

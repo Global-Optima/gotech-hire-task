@@ -1,20 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { User } from './entities/user.entity';
-import * as jwt from 'jsonwebtoken';
-import * as bcrypt from 'bcrypt';
+import { User } from '../entities/user.entity';
+import { JwtService, JwtPayload } from './jwt.service';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'supersecret';
-
-interface AuthResult {
+export interface AuthResult {
   token: string;
   userId: number;
-}
-
-interface JwtPayload {
-  userId: number;
-  username: string;
 }
 
 @Injectable()
@@ -22,18 +14,33 @@ export class AuthService {
   constructor(
     @InjectRepository(User)
     private userRepository: Repository<User>,
+    private jwtService: JwtService,
   ) {}
 
-  private async hashPassword(password: string): Promise<string> {
-    return bcrypt.hash(password, 10);
-  }
-
   async register(username: string, password: string): Promise<AuthResult> {
-    const hashed = await this.hashPassword(password);
-    const user = this.userRepository.create({ username, password: hashed });
-    const saved = await this.userRepository.save(user);
-    const token = jwt.sign({ userId: saved.id, username }, JWT_SECRET, { expiresIn: '24h' });
-    return { token, userId: saved.id };
+    const existingUser = await this.userRepository.findOne({ where: { username } });
+    if (existingUser) {
+      throw new Error('User already exists');
+    }
+
+    const hashedPassword = await this.hashPassword(password);
+    const user = this.userRepository.create({
+      username,
+      password: hashedPassword,
+      role: 'user',
+    });
+
+    const savedUser = await this.userRepository.save(user);
+
+    const payload: JwtPayload = {
+      userId: savedUser.id,
+      username: savedUser.username,
+    };
+
+    return {
+      token: this.jwtService.signToken(payload),
+      userId: savedUser.id,
+    };
   }
 
   async login(username: string, password: string): Promise<AuthResult | null> {
@@ -41,21 +48,35 @@ export class AuthService {
     if (!user) {
       return null;
     }
-    
-    const isPasswordValid = await bcrypt.compare(password, user.password);
+
+    const isPasswordValid = await this.comparePassword(password, user.password);
     if (!isPasswordValid) {
       return null;
     }
-    
-    const token = jwt.sign({ userId: user.id, username }, JWT_SECRET, { expiresIn: '24h' });
-    return { token, userId: user.id };
+
+    const payload: JwtPayload = {
+      userId: user.id,
+      username: user.username,
+    };
+
+    return {
+      token: this.jwtService.signToken(payload),
+      userId: user.id,
+    };
   }
 
   verifyToken(token: string): JwtPayload | null {
-    try {
-      return jwt.verify(token, JWT_SECRET) as JwtPayload;
-    } catch {
-      return null;
-    }
+    return this.jwtService.verifyToken(token);
+  }
+
+  private async hashPassword(password: string): Promise<string> {
+    const bcrypt = require('bcrypt');
+    const saltRounds = 10;
+    return bcrypt.hash(password, saltRounds);
+  }
+
+  private async comparePassword(password: string, hashedPassword: string): Promise<boolean> {
+    const bcrypt = require('bcrypt');
+    return bcrypt.compare(password, hashedPassword);
   }
 }

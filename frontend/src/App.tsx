@@ -35,8 +35,8 @@ export default function App() {
     <ErrorBoundary>
       <BrowserRouter>
         <Routes>
-          <Route path="/login" element={token ? <Navigate to="/chat" /> : <LoginPage onLogin={handleLogin} />} />
-          <Route path="/register" element={token ? <Navigate to="/chat" /> : <RegisterPage onLogin={handleLogin} />} />
+          <Route path="/login" element={token ? <Navigate to="/chat" /> : <LoginPage onLogin={handleLogin} apiUrl={API_URL} />} />
+          <Route path="/register" element={token ? <Navigate to="/chat" /> : <RegisterPage onLogin={handleLogin} apiUrl={API_URL} />} />
           <Route
             path="/chat"
             element={token ? <ChatPage token={token} userId={userId!} socket={socketRef.current} apiUrl={API_URL} onLogout={handleLogout} /> : <Navigate to="/login" />}
