@@ -65,14 +65,23 @@ export default function ChatPage() {
     setRooms(data);
   };
 
-  const fetchMessages = async (roomId: number) => {
-    setLoadingMessages(true);
-    const res = await fetch(`${apiUrl}/chat/rooms/${roomId}/messages?limit=50`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const data: Message[] = await res.json();
-    setMessages(data);
-    setLoadingMessages(false);
+  const fetchMessages = async (roomId: number, isLoadMore = false) => {
+      setLoadingMessages(true);
+      
+      const cursor = isLoadMore && messages.length > 0 ? messages[0].id : null;
+      const url = `${apiUrl}/chat/rooms/${roomId}/messages?limit=50${cursor ? `&beforeId=${cursor}` : ''}`;
+
+      const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${token}` },
+      });
+      const data: Message[] = await res.json();
+      
+      if (isLoadMore) {
+          setMessages((prev) => [...data, ...prev]);
+      } else {
+          setMessages(data); 
+      }
+      setLoadingMessages(false);
   };
 
   const handleRoomSelect = (room: Room) => {

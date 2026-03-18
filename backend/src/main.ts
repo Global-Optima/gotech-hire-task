@@ -7,7 +7,12 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const logger = new Logger('Bootstrap');
 
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+  app.useGlobalPipes(
+  new ValidationPipe({
+    whitelist: true,   
+    transform: true,   
+  }),
+);
   app.enableShutdownHooks();
 
   const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
