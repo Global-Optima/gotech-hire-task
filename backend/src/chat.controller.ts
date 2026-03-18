@@ -1,14 +1,10 @@
 import { Controller, Get, Post, Body, Param, Headers, Query } from '@nestjs/common';
 import { MessageService, MessageWithUser } from './chat/message.service';
 import { RoomService } from './chat/room.service';
+import { CreateRoomDto } from './dto/create-room.dto';
 import * as jwt from 'jsonwebtoken';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'supersecret';
-
-interface CreateRoomBody {
-  name: string;
-  description?: string;
-}
 
 interface JwtPayload {
   userId: number;
@@ -28,7 +24,7 @@ export class ChatController {
   }
 
   @Post('rooms')
-  async createRoom(@Body() body: CreateRoomBody, @Headers('authorization') auth: string) {
+  async createRoom(@Body() createRoomDto: CreateRoomDto, @Headers('authorization') auth: string) {
     let userId = 1;
     if (auth) {
       try {
@@ -39,7 +35,7 @@ export class ChatController {
         // silently ignores invalid tokens
       }
     }
-    return this.roomService.createRoom(body.name, body.description);
+    return this.roomService.createRoom(createRoomDto.name, createRoomDto.description);
   }
 
   @Get('rooms/:roomId/messages')

@@ -27,9 +27,9 @@ interface Props {
 }
 
 export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Props) {
-  const [rooms, setRooms] = useState<any[]>([]);
+  const [rooms, setRooms] = useState<Room[]>([]);
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(null);
-  const [messages, setMessages] = useState<any[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [newMessage, setNewMessage] = useState('');
   const [newRoomName, setNewRoomName] = useState('');
   const [newRoomDesc, setNewRoomDesc] = useState('');
@@ -37,9 +37,6 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
   const [username, setUsername] = useState('');
   const [isConnected, setIsConnected] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
-
-  // FLAW: hardcoded URL (occurrence 4 of 4) - should use apiUrl prop
-  const HARDCODED_API = 'http://localhost:3000';
 
   useEffect(() => {
     fetchRooms();
@@ -68,7 +65,7 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
 
   const fetchCurrentUser = async () => {
     // fetches all users just to find current user's username - very inefficient
-    const res = await fetch(`${HARDCODED_API}/users`, {
+    const res = await fetch(`${apiUrl}/users`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     const users = await res.json();
@@ -79,7 +76,7 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
   };
 
   const fetchRooms = async () => {
-    const res = await fetch(`${HARDCODED_API}/chat/rooms`, {
+    const res = await fetch(`${apiUrl}/chat/rooms`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     const data = await res.json();
@@ -88,7 +85,7 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
 
   const fetchMessages = async (roomId: number) => {
     setLoadingMessages(true);
-    const res = await fetch(`${HARDCODED_API}/chat/rooms/${roomId}/messages`, {
+    const res = await fetch(`${apiUrl}/chat/rooms/${roomId}/messages`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     const data = await res.json();
@@ -105,23 +102,21 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
     fetchMessages(room.id);
   };
 
-  const handleSendMessage = async () => {
-    if (!newMessage.trim() || !selectedRoom) return;
-
-    socket.emit('sendMessage', {
-      roomId: selectedRoom.id,
-      userId,              // FLAW: client supplies userId - no server-side verification
-      content: newMessage,
-      senderName: username,
-    });
-
-    setNewMessage('');
+  const handleSendMessage = () => {
+    if (newMessage.trim() && selectedRoom && token) {
+      socket.emit('sendMessage', {
+        roomId: selectedRoom.id,
+        content: newMessage,
+        token: token, // Send token for server-side validation
+      });
+      setNewMessage('');
+    }
   };
 
   const handleCreateRoom = async () => {
     if (!newRoomName.trim()) return;
 
-    await fetch(`${HARDCODED_API}/chat/rooms`, {
+    await fetch(`${apiUrl}/chat/rooms`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
