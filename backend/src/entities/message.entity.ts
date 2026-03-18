@@ -18,9 +18,6 @@ export class Message {
   @Column('text')
   content: string;
 
-  @Column({ nullable: true })
-  senderName: string;
-
   @CreateDateColumn()
   createdAt: Date;
 }

@@ -17,8 +17,16 @@ export class UserService {
     private userRepository: Repository<User>,
   ) {}
 
-  async getUserById(id: number): Promise<User | null> {
-    return this.userRepository.findOne({ where: { id } });
+  async getCurrentUser(userId: number): Promise<UserSafeData | null> {
+    const user = await this.userRepository.findOne({ where: { id } });
+    if (!user) return null;
+    
+    return {
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      createdAt: user.createdAt
+    };
   }
 
   async getAllUsers(): Promise<UserSafeData[]> {

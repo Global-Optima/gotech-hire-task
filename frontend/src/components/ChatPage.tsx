@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Socket } from 'socket.io-client';
 import RoomList from './RoomList';
-import MessageItem from './MessageItem';
+import MessageList from './MessageList';
+import MessageInput from './MessageInput';
+import CreateRoomForm from './CreateRoomForm';
 import Header from '../class-components/Header.class';
 
 interface Room {
@@ -14,8 +16,9 @@ interface Message {
   id: number;
   content: string;
   username: string;
-  senderName: string;
   createdAt: string;
+  user_id: number;
+  room_id: number;
 }
 
 interface Props {
@@ -42,36 +45,33 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
     fetchRooms();
     fetchCurrentUser();
 
-    socket.on('connect', () => {
-      setIsConnected(true);
-    });
-
-    socket.on('disconnect', () => {
-      setIsConnected(false);
-    });
-
-    socket.on('newMessage', (message: any) => {
+    const handleConnect = () => setIsConnected(true);
+    const handleDisconnect = () => setIsConnected(false);
+    const handleNewMessage = (message: Message) => {
       if (selectedRoom && message.room_id === selectedRoom.id) {
         setMessages(prev => [...prev, message]);
       }
-    });
+    };
+
+    socket.on('connect', handleConnect);
+    socket.on('disconnect', handleDisconnect);
+    socket.on('newMessage', handleNewMessage);
 
     return () => {
-      socket.off('connect');
-      socket.off('disconnect');
-      socket.off('newMessage');
+      socket.off('connect', handleConnect);
+      socket.off('disconnect', handleDisconnect);
+      socket.off('newMessage', handleNewMessage);
     };
-  }, [selectedRoom]);
+  }, [selectedRoom, token, apiUrl]); // Added dependencies to prevent stale closures
 
   const fetchCurrentUser = async () => {
-    // fetches all users just to find current user's username - very inefficient
-    const res = await fetch(`${apiUrl}/users`, {
+    // Optimized: fetch only current user instead of all users
+    const res = await fetch(`${apiUrl}/users/me`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    const users = await res.json();
-    const currentUser = users.find((u: any) => u.id === userId);
-    if (currentUser) {
-      setUsername(currentUser.username);
+    if (res.ok) {
+      const user = await res.json();
+      setUsername(user.username);
     }
   };
 
@@ -183,31 +183,17 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
         </div>
 
         {showCreateRoom && (
-          <div style={{ marginBottom: '10px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-            <input
-              placeholder="Room name"
-              value={newRoomName}
-              onChange={e => setNewRoomName(e.target.value)}
-              style={{ padding: '5px' }}
-            />
-            <input
-              placeholder="Description (optional)"
-              value={newRoomDesc}
-              onChange={e => setNewRoomDesc(e.target.value)}
-              style={{ padding: '5px' }}
-            />
-            <button onClick={handleCreateRoom} style={{ padding: '5px', cursor: 'pointer' }}>Create</button>
-          </div>
+          <CreateRoomForm
+            onCreateRoom={handleCreateRoom}
+            onCancel={() => setShowCreateRoom(false)}
+          />
         )}
 
-        {/* Prop drilling: passing token, socket, apiUrl down just to pass further */}
+        {/* Removed prop drilling - only pass necessary props */}
         <RoomList
           rooms={rooms}
           selectedRoom={selectedRoom}
           onSelectRoom={handleRoomSelect}
-          token={token}
-          socket={socket}
-          apiUrl={apiUrl}
         />
       </div>
 
@@ -219,38 +205,16 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
               {selectedRoom.description && <p style={{ margin: '5px 0 0', color: '#666', fontSize: '14px' }}>{selectedRoom.description}</p>}
             </div>
 
-            <div style={messagesStyle}>
-              {loadingMessages ? (
-                <p>Loading messages...</p>
-              ) : (
-                messages.map((msg) => (
-                  <MessageItem
-                    key={msg.id}
-                    message={msg}
-                    isOwn={msg.user_id === userId}
-                    token={token}
-                    socket={socket}
-                    apiUrl={apiUrl}
-                  />
-                ))
-              )}
-            </div>
+            <MessageList
+              messages={messages}
+              currentUserId={userId}
+              loading={loadingMessages}
+            />
 
-            <div style={inputAreaStyle}>
-              <input
-                value={newMessage}
-                onChange={e => setNewMessage(e.target.value)}
-                onKeyPress={handleKeyPress}
-                placeholder="Type a message..."
-                style={{ flex: 1, padding: '8px', fontSize: '16px' }}
-              />
-              <button
-                onClick={handleSendMessage}
-                style={{ padding: '8px 16px', fontSize: '16px', cursor: 'pointer' }}
-              >
-                Send
-              </button>
-            </div>
+            <MessageInput
+              onSendMessage={handleSendMessage}
+              disabled={!selectedRoom}
+            />
           </>
         ) : (
           <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flex: 1 }}>

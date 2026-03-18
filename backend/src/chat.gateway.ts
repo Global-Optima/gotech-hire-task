@@ -87,14 +87,13 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     const { roomId, content } = data;
     const userId = client.userId;
-    const senderName = client.username || 'Unknown';
 
-    const message = await this.messageService.saveMessage(roomId, userId, content, senderName);
+    const message = await this.messageService.saveMessage(roomId, userId, content);
 
     const roomKey = `${ROOM_PREFIX}${roomId}`;
     this.server.to(roomKey).emit('newMessage', {
       ...message,
-      username: senderName,
+      username: client.username || 'Unknown',
     });
   }
 

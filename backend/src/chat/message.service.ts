@@ -4,8 +4,8 @@ import { Repository } from 'typeorm';
 import { Message } from '../entities/message.entity';
 
 export interface MessageWithUser extends Message {
-  username?: string;
-  user_id?: number;
+  username: string;
+  user_id: number;
 }
 
 @Injectable()
@@ -29,16 +29,15 @@ export class MessageService {
     return messages.map(msg => ({
       ...msg,
       username: msg.user ? msg.user.username : 'unknown',
-      user_id: msg.user?.id,
+      user_id: msg.user?.id || 0,
     }));
   }
 
-  async saveMessage(room_id: number, user_id: number, content: string, senderName: string): Promise<Message> {
+  async saveMessage(room_id: number, user_id: number, content: string): Promise<Message> {
     const message = this.messageRepository.create({
       room_id,
       user_id,
       content,
-      senderName,
     });
     return this.messageRepository.save(message);
   }

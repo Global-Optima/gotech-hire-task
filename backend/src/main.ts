@@ -6,8 +6,17 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  // TODO: restrict in production
-  app.enableCors({ origin: '*' });
+  // Restrict CORS to specific origins instead of wildcard
+  const allowedOrigins = [
+    'http://localhost:5173', // Vite dev server
+    'http://localhost:3000', // Next.js or other dev servers
+    // Add production origins here when deployed
+  ];
+
+  app.enableCors({
+    origin: allowedOrigins,
+    credentials: true,
+  });
 
   // Enable global validation pipe for DTOs
   app.useGlobalPipes(new ValidationPipe({
@@ -17,6 +26,5 @@ async function bootstrap() {
   }));
 
   await app.listen(3000);
-  console.log('Server running on port 3000');
 }
 bootstrap();

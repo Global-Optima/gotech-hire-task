@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
+import ErrorBoundary from './components/ErrorBoundary';
 import LoginPage from './components/LoginPage';
 import RegisterPage from './components/RegisterPage';
 import ChatPage from './components/ChatPage';
@@ -31,16 +32,18 @@ export default function App() {
   };
 
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route path="/login" element={token ? <Navigate to="/chat" /> : <LoginPage onLogin={handleLogin} />} />
-        <Route path="/register" element={token ? <Navigate to="/chat" /> : <RegisterPage onLogin={handleLogin} />} />
-        <Route
-          path="/chat"
-          element={token ? <ChatPage token={token} userId={userId!} socket={socketRef.current} apiUrl={API_URL} onLogout={handleLogout} /> : <Navigate to="/login" />}
-        />
-        <Route path="*" element={<Navigate to={token ? '/chat' : '/login'} />} />
-      </Routes>
-    </BrowserRouter>
+    <ErrorBoundary>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={token ? <Navigate to="/chat" /> : <LoginPage onLogin={handleLogin} />} />
+          <Route path="/register" element={token ? <Navigate to="/chat" /> : <RegisterPage onLogin={handleLogin} />} />
+          <Route
+            path="/chat"
+            element={token ? <ChatPage token={token} userId={userId!} socket={socketRef.current} apiUrl={API_URL} onLogout={handleLogout} /> : <Navigate to="/login" />}
+          />
+          <Route path="*" element={<Navigate to={token ? '/chat' : '/login'} />} />
+        </Routes>
+      </BrowserRouter>
+    </ErrorBoundary>
   );
 }
