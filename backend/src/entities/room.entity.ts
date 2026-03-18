@@ -1,4 +1,4 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index } from 'typeorm';
 
 @Entity('rooms')
 export class Room {
@@ -6,11 +6,12 @@ export class Room {
   id: number;
 
   @Column({ unique: true })
+  @Index()
   name: string;
 
   @Column({ nullable: true })
   description: string;
 
   @CreateDateColumn()
-  createdAt: Date;
+  created_at: Date;
 }

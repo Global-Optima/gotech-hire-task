@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Socket } from 'socket.io-client';
 import RoomList from './RoomList';
 import MessageItem from './MessageItem';
@@ -16,6 +16,7 @@ interface Message {
   username: string;
   senderName: string;
   createdAt: string;
+  user_id: number;
 }
 
 interface Props {
@@ -27,9 +28,9 @@ interface Props {
 }
 
 export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Props) {
-  const [rooms, setRooms] = useState<any[]>([]);
+  const [rooms, setRooms] = useState<Room[]>([]);
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(null);
-  const [messages, setMessages] = useState<any[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [newMessage, setNewMessage] = useState('');
   const [newRoomName, setNewRoomName] = useState('');
   const [newRoomDesc, setNewRoomDesc] = useState('');
@@ -38,8 +39,33 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
   const [isConnected, setIsConnected] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
 
-  // FLAW: hardcoded URL (occurrence 4 of 4) - should use apiUrl prop
-  const HARDCODED_API = 'http://localhost:3000';
+  // Fetch username from token (extract from JWT payload)
+  const fetchCurrentUser = useCallback(() => {
+    try {
+      const payload = JSON.parse(atob(token.split('.')[1]));
+      setUsername(payload.username || 'Unknown');
+    } catch {
+      setUsername('Unknown');
+    }
+  }, [token]);
+
+  const fetchRooms = useCallback(async () => {
+    const res = await fetch(`${apiUrl}/chat/rooms`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    setRooms(data);
+  }, [apiUrl, token]);
+
+  const fetchMessages = useCallback(async (roomId: number) => {
+    setLoadingMessages(true);
+    const res = await fetch(`${apiUrl}/chat/rooms/${roomId}/messages`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    setMessages(data);
+    setLoadingMessages(false);
+  }, [apiUrl, token]);
 
   useEffect(() => {
     fetchRooms();
@@ -53,48 +79,20 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
       setIsConnected(false);
     });
 
-    // FLAW: on every WS message, re-fetches ALL messages via REST instead of just appending
-    socket.on('newMessage', (message: any) => {
-      console.log('New message received:', message);
-      // should just be: setMessages(prev => [...prev, message]);
-      if (selectedRoom) {
-        fetchMessages(selectedRoom.id); // re-fetches everything!
-      }
+    // Fixed: append message instead of refetching all
+    socket.on('newMessage', (message: Message) => {
+      setMessages(prev => [...prev, message]);
     });
 
-    // FLAW: no socket.off() cleanup - causes memory leaks and duplicate handlers
-    // return () => { socket.off('newMessage'); socket.off('connect'); socket.off('disconnect'); };
-  }, []); // FLAW: missing deps [selectedRoom] - stale closure
+    // Fixed: cleanup socket listeners
+    return () => {
+      socket.off('newMessage');
+      socket.off('connect');
+      socket.off('disconnect');
+    };
+  }, [socket, fetchRooms, fetchCurrentUser]);
 
-  const fetchCurrentUser = async () => {
-    // fetches all users just to find current user's username - very inefficient
-    const res = await fetch(`${HARDCODED_API}/users`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const users = await res.json();
-    const currentUser = users.find((u: any) => u.id === userId);
-    if (currentUser) {
-      setUsername(currentUser.username);
-    }
-  };
-
-  const fetchRooms = async () => {
-    const res = await fetch(`${HARDCODED_API}/chat/rooms`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const data = await res.json();
-    setRooms(data);
-  };
-
-  const fetchMessages = async (roomId: number) => {
-    setLoadingMessages(true);
-    const res = await fetch(`${HARDCODED_API}/chat/rooms/${roomId}/messages`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const data = await res.json();
-    setMessages(data);
-    setLoadingMessages(false);
-  };
+  // Removed: duplicate function declarations were here
 
   const handleRoomSelect = (room: Room) => {
     if (selectedRoom) {
@@ -110,9 +108,10 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
 
     socket.emit('sendMessage', {
       roomId: selectedRoom.id,
-      userId,              // FLAW: client supplies userId - no server-side verification
+      userId,
       content: newMessage,
       senderName: username,
+      token, // Server verifies token
     });
 
     setNewMessage('');
@@ -121,7 +120,7 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
   const handleCreateRoom = async () => {
     if (!newRoomName.trim()) return;
 
-    await fetch(`${HARDCODED_API}/chat/rooms`, {
+    await fetch(`${apiUrl}/chat/rooms`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -205,14 +204,10 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
           </div>
         )}
 
-        {/* Prop drilling: passing token, socket, apiUrl down just to pass further */}
         <RoomList
           rooms={rooms}
           selectedRoom={selectedRoom}
           onSelectRoom={handleRoomSelect}
-          token={token}
-          socket={socket}
-          apiUrl={apiUrl}
         />
       </div>
 
@@ -228,15 +223,11 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
               {loadingMessages ? (
                 <p>Loading messages...</p>
               ) : (
-                messages.map((msg, index) => (
-                  // FLAW: using array index as key
+                messages.map((msg) => (
                   <MessageItem
-                    key={index}
+                    key={msg.id}
                     message={msg}
                     isOwn={msg.user_id === userId}
-                    token={token}
-                    socket={socket}
-                    apiUrl={apiUrl}
                   />
                 ))
               )}

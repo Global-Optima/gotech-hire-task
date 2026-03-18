@@ -32,9 +32,9 @@ export class AppController {
     return result;
   }
 
-  @Get('users')
-  async getUsers() {
-    // returns password hashes - major security issue
-    return this.chatService['userRepository'].find();
-  }
+  // REMOVED: Security issue - was exposing password hashes
+  // @Get('users')
+  // async getUsers() {
+  //   return this.chatService['userRepository'].find();
+  // }
 }

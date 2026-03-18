@@ -5,6 +5,11 @@ import { Room } from './entities/room.entity';
 import { Message } from './entities/message.entity';
 import { User } from './entities/user.entity';
 
+export interface PaginationOptions {
+  page?: number;
+  limit?: number;
+}
+
 @Injectable()
 export class ChatService {
   constructor(
@@ -29,31 +34,32 @@ export class ChatService {
     return this.roomRepository.save(room);
   }
 
-  // N+1 query problem: fetches user for each message separately
-  async getMessages(roomId: number): Promise<any[]> {
-    const messages = await this.messageRepository.find({
-      where: { room_id: roomId },
-      order: { createdAt: 'ASC' },
-    });
+  // Fixed: Single query with JOIN instead of N+1
+  async getMessages(roomId: number, options: PaginationOptions = {}): Promise<any[]> {
+    const { page = 1, limit = 50 } = options;
+    const skip = (page - 1) * limit;
 
-    // N+1: one extra query per message
-    const result = [];
-    for (const msg of messages) {
-      const user = await this.userRepository.findOne({ where: { id: msg.user_id } });
-      result.push({
-        ...msg,
-        username: user ? user.username : 'unknown',
-      });
-    }
-    return result;
+    const messages = await this.messageRepository
+      .createQueryBuilder('message')
+      .leftJoinAndSelect('message.user', 'user')
+      .where('message.room_id = :roomId', { roomId })
+      .orderBy('message.created_at', 'ASC')
+      .skip(skip)
+      .take(limit)
+      .getMany();
+
+    return messages.map(msg => ({
+      ...msg,
+      username: msg.user?.username || 'unknown',
+    }));
   }
 
-  async saveMessage(room_id: number, user_id: number, content: string, senderName: string): Promise<any> {
+  async saveMessage(room_id: number, user_id: number, content: string, sender_name: string): Promise<any> {
     const message = this.messageRepository.create({
       room_id,
       user_id,
       content,
-      senderName,
+      sender_name,
     });
     return this.messageRepository.save(message);
   }
@@ -62,17 +68,10 @@ export class ChatService {
     return this.userRepository.findOne({ where: { id } });
   }
 
-  // dead code - was going to implement but never finished
-  async getActiveUsers(roomId: number): Promise<any[]> {
-    // TODO: track active users per room
-    return [];
-  }
-
   async deleteMessage(messageId: number, userId: number): Promise<boolean> {
-    // TODO: add authorization check
     const msg = await this.messageRepository.findOne({ where: { id: messageId } });
     if (!msg) return false;
-    // if (msg.user_id !== userId) return false; // commented out - authorization skipped
+    if (msg.user_id !== userId) return false;
     await this.messageRepository.delete(messageId);
     return true;
   }

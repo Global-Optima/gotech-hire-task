@@ -9,47 +9,65 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { ChatService } from './chat.service';
+import { AuthService } from './auth.service';
+
+const ROOM_PREFIX = 'room_';
+
+interface MessageData {
+  roomId: number;
+  userId: number;
+  content: string;
+  senderName: string;
+  token?: string;
+}
 
 @WebSocketGateway({ cors: { origin: '*' } })
 export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
 
-  constructor(private chatService: ChatService) {}
+  constructor(
+    private chatService: ChatService,
+    private authService: AuthService,
+  ) {}
 
   handleConnection(client: Socket) {
-    console.log('Client connected:', client.id);
-    // no authentication check on connection
+    // Authentication check performed per-message, not on connection
   }
 
   handleDisconnect(client: Socket) {
-    console.log('Client disconnected:', client.id);
+    // Client disconnected
   }
 
   @SubscribeMessage('joinRoom')
-  handleJoinRoom(@MessageBody() data: any, @ConnectedSocket() client: Socket) {
-    const roomKey = 'room_' + data.roomId; // magic string duplicated below
+  handleJoinRoom(@MessageBody() data: { roomId: number }, @ConnectedSocket() client: Socket) {
+    const roomKey = ROOM_PREFIX + data.roomId;
     client.join(roomKey);
-    console.log(`Client ${client.id} joined room ${data.roomId}`);
   }
 
   @SubscribeMessage('sendMessage')
-  async handleMessage(@MessageBody() data: any, @ConnectedSocket() client: Socket) {
-    // trusts client-supplied userId - no server-side auth verification
-    const { roomId, userId, content, senderName } = data;
+  async handleMessage(@MessageBody() data: MessageData, @ConnectedSocket() client: Socket) {
+    // Server-side token verification
+    if (!data.token) {
+      return;
+    }
+    const decoded = this.authService.verifyToken(data.token);
+    if (!decoded || decoded.userId !== data.userId) {
+      return;
+    }
 
-    const message = await this.chatService.saveMessage(roomId, userId, content, senderName);
+    const message = await this.chatService.saveMessage(data.roomId, data.userId, data.content, data.senderName);
 
-    const roomKey = 'room_' + roomId; // duplicated magic string
+    const roomKey = ROOM_PREFIX + data.roomId;
     this.server.to(roomKey).emit('newMessage', {
       ...message,
-      username: senderName,
+      username: data.senderName,
     });
   }
 
   @SubscribeMessage('leaveRoom')
-  handleLeaveRoom(@MessageBody() data: any, @ConnectedSocket() client: Socket) {
-    const roomKey = 'room_' + data.roomId; // duplicated magic string (3rd time)
+  handleLeaveRoom(@MessageBody() data: { roomId: number }, @ConnectedSocket() client: Socket) {
+    const roomKey = ROOM_PREFIX + data.roomId;
     client.leave(roomKey);
   }
 }

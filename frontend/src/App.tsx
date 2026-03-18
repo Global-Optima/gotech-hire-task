@@ -1,12 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { io } from 'socket.io-client';
+import { io, Socket } from 'socket.io-client';
 import LoginPage from './components/LoginPage';
 import RegisterPage from './components/RegisterPage';
 import ChatPage from './components/ChatPage';
 
-// FLAW: hardcoded URL (occurrence 1 of 4)
-const API_URL = 'http://localhost:3000';
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
 export default function App() {
   const [token, setToken] = useState<string | null>(localStorage.getItem('token'));
@@ -14,8 +13,14 @@ export default function App() {
     localStorage.getItem('userId') ? parseInt(localStorage.getItem('userId')!) : null
   );
 
-  // FLAW: socket created on every render, not in useRef
-  const socket = io('http://localhost:3000');
+  // Fixed: socket created once using useRef
+  const socketRef = useRef<Socket | null>(null);
+  const socket = useMemo(() => {
+    if (!socketRef.current) {
+      socketRef.current = io(API_URL);
+    }
+    return socketRef.current;
+  }, []);
 
   const handleLogin = (newToken: string, newUserId: number) => {
     localStorage.setItem('token', newToken);
@@ -29,14 +34,14 @@ export default function App() {
     localStorage.removeItem('userId');
     setToken(null);
     setUserId(null);
+    socket.disconnect();
   };
 
   return (
-    // No ErrorBoundary wrapping the app
     <BrowserRouter>
       <Routes>
-        <Route path="/login" element={token ? <Navigate to="/chat" /> : <LoginPage onLogin={handleLogin} />} />
-        <Route path="/register" element={token ? <Navigate to="/chat" /> : <RegisterPage onLogin={handleLogin} />} />
+        <Route path="/login" element={token ? <Navigate to="/chat" /> : <LoginPage onLogin={handleLogin} apiUrl={API_URL} />} />
+        <Route path="/register" element={token ? <Navigate to="/chat" /> : <RegisterPage onLogin={handleLogin} apiUrl={API_URL} />} />
         <Route
           path="/chat"
           element={token ? <ChatPage token={token} userId={userId!} socket={socket} apiUrl={API_URL} onLogout={handleLogout} /> : <Navigate to="/login" />}

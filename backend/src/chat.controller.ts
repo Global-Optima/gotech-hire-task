@@ -19,7 +19,7 @@ export class ChatController {
     if (auth) {
       try {
         const token = auth.replace('Bearer ', '');
-        const decoded: any = jwt.verify(token, 'supersecret');
+        const decoded: any = jwt.verify(token, process.env.JWT_SECRET || 'fallback-secret-change-in-production');
         userId = decoded.userId;
       } catch {
         // silently ignores invalid tokens
