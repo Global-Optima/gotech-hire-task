@@ -24,7 +24,7 @@ describe('AuthService', () => {
           useValue: mockUserRepository,
         },
       ],
-    }).compile();
+    }).compile();//fuck this shit
 
     service = module.get<AuthService>(AuthService);
     repo = module.get(getRepositoryToken(User));
