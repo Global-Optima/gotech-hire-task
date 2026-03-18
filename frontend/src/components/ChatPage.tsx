@@ -53,18 +53,18 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
       setIsConnected(false);
     });
 
-    // FLAW: on every WS message, re-fetches ALL messages via REST instead of just appending
     socket.on('newMessage', (message: any) => {
-      console.log('New message received:', message);
-      // should just be: setMessages(prev => [...prev, message]);
-      if (selectedRoom) {
-        fetchMessages(selectedRoom.id); // re-fetches everything!
+      if (selectedRoom && message.room_id === selectedRoom.id) {
+        setMessages(prev => [...prev, message]);
       }
     });
 
-    // FLAW: no socket.off() cleanup - causes memory leaks and duplicate handlers
-    // return () => { socket.off('newMessage'); socket.off('connect'); socket.off('disconnect'); };
-  }, []); // FLAW: missing deps [selectedRoom] - stale closure
+    return () => {
+      socket.off('connect');
+      socket.off('disconnect');
+      socket.off('newMessage');
+    };
+  }, [selectedRoom]);
 
   const fetchCurrentUser = async () => {
     // fetches all users just to find current user's username - very inefficient
@@ -228,10 +228,9 @@ export default function ChatPage({ token, userId, socket, apiUrl, onLogout }: Pr
               {loadingMessages ? (
                 <p>Loading messages...</p>
               ) : (
-                messages.map((msg, index) => (
-                  // FLAW: using array index as key
+                messages.map((msg) => (
                   <MessageItem
-                    key={index}
+                    key={msg.id}
                     message={msg}
                     isOwn={msg.user_id === userId}
                     token={token}

@@ -29,23 +29,22 @@ export class ChatService {
     return this.roomRepository.save(room);
   }
 
-  // N+1 query problem: fetches user for each message separately
-  async getMessages(roomId: number): Promise<any[]> {
+  async getMessages(roomId: number, page: number = 1, limit: number = 50): Promise<any[]> {
+    const skip = (page - 1) * limit;
+    
     const messages = await this.messageRepository.find({
-      where: { room_id: roomId },
+      where: { room: { id: roomId } },
+      relations: ['user'],
       order: { createdAt: 'ASC' },
+      skip,
+      take: limit,
     });
 
-    // N+1: one extra query per message
-    const result = [];
-    for (const msg of messages) {
-      const user = await this.userRepository.findOne({ where: { id: msg.user_id } });
-      result.push({
-        ...msg,
-        username: user ? user.username : 'unknown',
-      });
-    }
-    return result;
+    return messages.map(msg => ({
+      ...msg,
+      username: msg.user ? msg.user.username : 'unknown',
+      user_id: msg.user?.id,
+    }));
   }
 
   async saveMessage(room_id: number, user_id: number, content: string, senderName: string): Promise<any> {
