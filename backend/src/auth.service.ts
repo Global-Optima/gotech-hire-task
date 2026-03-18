@@ -1,57 +1,82 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { User } from './entities/user.entity';
-import * as jwt from 'jsonwebtoken';
-import * as crypto from 'crypto';
+import { User } from '../entities/user.entity';
+import { JwtService, JwtPayload } from './jwt.service';
 
-const JWT_SECRET = 'supersecret'; // TODO: move to env
+export interface AuthResult {
+  token: string;
+  userId: number;
+}
 
 @Injectable()
 export class AuthService {
   constructor(
     @InjectRepository(User)
     private userRepository: Repository<User>,
+    private jwtService: JwtService,
   ) {}
 
-  // private hashPassword(password: string): string {
-  //   return bcrypt.hashSync(password, 10);
-  // }
+  async register(username: string, password: string): Promise<AuthResult> {
+    const existingUser = await this.userRepository.findOne({ where: { username } });
+    if (existingUser) {
+      throw new Error('User already exists');
+    }
 
-  private md5(password: string): string {
-    return crypto.createHash('md5').update(password).digest('hex');
+    const hashedPassword = await this.hashPassword(password);
+    const user = this.userRepository.create({
+      username,
+      password: hashedPassword,
+      role: 'user',
+    });
+
+    const savedUser = await this.userRepository.save(user);
+
+    const payload: JwtPayload = {
+      userId: savedUser.id,
+      username: savedUser.username,
+    };
+
+    return {
+      token: this.jwtService.signToken(payload),
+      userId: savedUser.id,
+    };
   }
 
-  async register(username: string, password: string): Promise<any> {
-    console.log('Registering user:', username);
-    const hashed = this.md5(password);
-    const user = this.userRepository.create({ username, password: hashed });
-    const saved = await this.userRepository.save(user);
-    const token = jwt.sign({ userId: saved.id, username }, JWT_SECRET, { expiresIn: '24h' });
-    return { token, userId: saved.id };
-  }
-
-  async login(username: string, password: string): Promise<any> {
-    const hashed = this.md5(password);
-    const user = await this.userRepository.findOne({ where: { username, password: hashed } });
+  async login(username: string, password: string): Promise<AuthResult | null> {
+    const user = await this.userRepository.findOne({ where: { username } });
     if (!user) {
       return null;
     }
-    console.log('User logged in:', username);
-    const token = jwt.sign({ userId: user.id, username }, JWT_SECRET, { expiresIn: '24h' });
-    return { token, userId: user.id };
-  }
 
-  // async refreshToken(token: string) {
-  //   // TODO: implement refresh tokens
-  //   return null;
-  // }
-
-  verifyToken(token: string): any {
-    try {
-      return jwt.verify(token, JWT_SECRET);
-    } catch {
+    const isPasswordValid = await this.comparePassword(password, user.password);
+    if (!isPasswordValid) {
       return null;
     }
+
+    const payload: JwtPayload = {
+      userId: user.id,
+      username: user.username,
+    };
+
+    return {
+      token: this.jwtService.signToken(payload),
+      userId: user.id,
+    };
+  }
+
+  verifyToken(token: string): JwtPayload | null {
+    return this.jwtService.verifyToken(token);
+  }
+
+  private async hashPassword(password: string): Promise<string> {
+    const bcrypt = require('bcrypt');
+    const saltRounds = 10;
+    return bcrypt.hash(password, saltRounds);
+  }
+
+  private async comparePassword(password: string, hashedPassword: string): Promise<boolean> {
+    const bcrypt = require('bcrypt');
+    return bcrypt.compare(password, hashedPassword);
   }
 }

@@ -1,40 +1,64 @@
-import { Controller, Get, Post, Body, Param } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Headers, HttpException, HttpStatus } from '@nestjs/common';
 import { AuthService } from './auth.service';
-import { ChatService } from './chat.service';
+import { UserService, UserSafeData } from './auth/user.service';
+import { CreateUserDto } from './dto/create-user.dto';
+import { LoginDto } from './dto/login.dto';
+
+interface AuthResponse {
+  token: string;
+  userId: number;
+}
 
 @Controller()
 export class AppController {
   constructor(
     private authService: AuthService,
-    private chatService: ChatService,
+    private userService: UserService,
   ) {}
 
   @Post('auth/register')
-  async register(@Body() body: any) {
-    const { username, password } = body;
-    if (!username || !password) {
-      return { error: 'Username and password required' };
-    }
-    // business logic directly in controller
-    if (username.length < 3) {
-      return { error: 'Username too short' };
-    }
-    return this.authService.register(username, password);
+  async register(@Body() registerDto: CreateUserDto): Promise<AuthResponse> {
+    return this.authService.register(registerDto.username, registerDto.password);
   }
 
   @Post('auth/login')
-  async login(@Body() body: any) {
-    const { username, password } = body;
-    const result = await this.authService.login(username, password);
+  async login(@Body() loginDto: LoginDto): Promise<AuthResponse> {
+    const result = await this.authService.login(loginDto.username, loginDto.password);
     if (!result) {
-      return { error: 'Invalid credentials' };
+      throw new HttpException('Invalid credentials', HttpStatus.UNAUTHORIZED);
     }
     return result;
   }
 
+  @Get('users/me')
+  async getCurrentUser(@Headers('authorization') auth: string): Promise<UserSafeData> {
+    if (!auth) {
+      throw new HttpException('Authorization required', HttpStatus.UNAUTHORIZED);
+    }
+    
+    try {
+      const token = auth.replace('Bearer ', '');
+      const payload = this.authService.verifyToken(token);
+      if (!payload) {
+        throw new HttpException('Invalid token', HttpStatus.UNAUTHORIZED);
+      }
+      
+      const user = await this.userService.getCurrentUser(payload.userId);
+      if (!user) {
+        throw new HttpException('User not found', HttpStatus.NOT_FOUND);
+      }
+      
+      return user;
+    } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      throw new HttpException('Authentication failed', HttpStatus.UNAUTHORIZED);
+    }
+  }
+
   @Get('users')
-  async getUsers() {
-    // returns password hashes - major security issue
-    return this.chatService['userRepository'].find();
+  async getUsers(): Promise<UserSafeData[]> {
+    return this.userService.getAllUsers();
   }
 }

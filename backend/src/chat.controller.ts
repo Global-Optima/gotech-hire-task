@@ -1,36 +1,51 @@
-import { Controller, Get, Post, Body, Param, Headers } from '@nestjs/common';
-import { ChatService } from './chat.service';
+import { Controller, Get, Post, Body, Param, Headers, Query } from '@nestjs/common';
+import { MessageService, MessageWithUser } from './chat/message.service';
+import { RoomService } from './chat/room.service';
+import { CreateRoomDto } from './dto/create-room.dto';
 import * as jwt from 'jsonwebtoken';
+
+const JWT_SECRET = process.env.JWT_SECRET || 'supersecret';
+
+interface JwtPayload {
+  userId: number;
+  username: string;
+}
 
 @Controller('chat')
 export class ChatController {
-  constructor(private chatService: ChatService) {}
+  constructor(
+    private messageService: MessageService,
+    private roomService: RoomService,
+  ) {}
 
-  // No @UseGuards(JwtAuthGuard) - all routes unprotected
   @Get('rooms')
   async getRooms() {
-    return this.chatService.getRooms();
+    return this.roomService.getRooms();
   }
 
   @Post('rooms')
-  async createRoom(@Body() body: any, @Headers('authorization') auth: string) {
-    // manual JWT parsing with hardcoded secret (second occurrence)
-    let userId = 1; // magic default
+  async createRoom(@Body() createRoomDto: CreateRoomDto, @Headers('authorization') auth: string) {
+    let userId = 1;
     if (auth) {
       try {
         const token = auth.replace('Bearer ', '');
-        const decoded: any = jwt.verify(token, 'supersecret');
+        const decoded = jwt.verify(token, JWT_SECRET) as JwtPayload;
         userId = decoded.userId;
       } catch {
         // silently ignores invalid tokens
       }
     }
-    return this.chatService.createRoom(body.name, body.description);
+    return this.roomService.createRoom(createRoomDto.name, createRoomDto.description);
   }
 
   @Get('rooms/:roomId/messages')
-  async getMessages(@Param('roomId') roomId: string) {
-    // no pagination - returns all messages
-    return this.chatService.getMessages(parseInt(roomId));
+  async getMessages(
+    @Param('roomId') roomId: string, 
+    @Query('page') page?: string, 
+    @Query('limit') limit?: string
+  ): Promise<MessageWithUser[]> {
+    const pageNum = page ? parseInt(page) : 1;
+    const limitNum = limit ? parseInt(limit) : 50;
+    return this.messageService.getMessages(parseInt(roomId), pageNum, limitNum);
   }
 }

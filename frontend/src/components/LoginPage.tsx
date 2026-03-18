@@ -1,20 +1,18 @@
 import React, { useState } from 'react';
 
-// FLAW: hardcoded URL (occurrence 2 of 4)
-const API_URL = 'http://localhost:3000';
-
 interface Props {
   onLogin: (token: string, userId: number) => void;
+  apiUrl: string;
 }
 
-export default function LoginPage({ onLogin }: Props) {
+export default function LoginPage({ onLogin, apiUrl }: Props) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     // FLAW: no try/catch, no loading state, no error display
-    const res = await fetch(`${API_URL}/auth/login`, {
+    const res = await fetch(`${apiUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),

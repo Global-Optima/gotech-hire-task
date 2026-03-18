@@ -1,13 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { AppController } from './app.controller';
-import { ChatController } from './chat.controller';
-import { AuthService } from './auth.service';
-import { ChatService } from './chat.service';
-import { ChatGateway } from './chat.gateway';
-import { User } from './entities/user.entity';
-import { Room } from './entities/room.entity';
-import { Message } from './entities/message.entity';
+import { AuthModule } from './auth/auth.module';
+import { ChatModule } from './chat/chat.module';
 
 @Module({
   imports: [
@@ -18,12 +12,11 @@ import { Message } from './entities/message.entity';
       username: 'postgres',
       password: 'postgres',
       database: 'chatdb',
-      entities: [User, Room, Message],
-      synchronize: true, // never use in production
+      entities: ['dist/**/*.entity{.ts,.js}'],
+      synchronize: true,
     }),
-    TypeOrmModule.forFeature([User, Room, Message]),
+    AuthModule,
+    ChatModule,
   ],
-  controllers: [AppController, ChatController],
-  providers: [AuthService, ChatService, ChatGateway],
 })
 export class AppModule {}
