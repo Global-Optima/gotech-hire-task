@@ -4,6 +4,8 @@ import { Repository } from 'typeorm';
 import { User } from './entities/user.entity';
 import * as jwt from 'jsonwebtoken';
 import * as bcrypt from 'bcryptjs';
+import * as crypto from 'crypto';
+
 const BCRYPT_ROUNDS = 10;
 
 export interface AuthPayload {
@@ -20,7 +22,7 @@ export interface JwtPayload {
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
   private readonly jwtSecret: string;
-
+  
   constructor(
     @InjectRepository(User)
     private userRepository: Repository<User>,
@@ -44,12 +46,7 @@ export class AuthService {
 
     this.logger.log(`User registered: ${username}`);
 
-    const token = jwt.sign(
-      { userId: saved.id, username } as JwtPayload,
-      this.jwtSecret,
-      { expiresIn: '24h' },
-    );
-    return { token, userId: saved.id };
+    return this.createAuthResponse(saved.id, saved.username);
   }
 
   async login(username: string, password: string): Promise<AuthPayload> {
@@ -63,19 +60,41 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    const isMatch = await bcrypt.compare(password, user.password);
+    let isMatch = false;
+
+
+    const isLegacyMd5 = user.password.length === 32 && !user.password.startsWith('$2');
+
+    if (isLegacyMd5) {
+      const legacyHash = crypto.createHash('md5').update(password).digest('hex');
+      isMatch = legacyHash === user.password;
+      
+      if (isMatch) {
+        const newHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+        await this.userRepository.update(user.id, { password: newHash });
+        this.logger.log(`User ${username} migrated from MD5 to Bcrypt successfully`);
+      }
+    } else {
+      
+      isMatch = await bcrypt.compare(password, user.password);
+    }
+
     if (!isMatch) {
       throw new UnauthorizedException('Invalid credentials');
     }
 
     this.logger.log(`User logged in: ${username}`);
 
+    return this.createAuthResponse(user.id, user.username);
+  }
+
+  private createAuthResponse(userId: number, username: string): AuthPayload {
     const token = jwt.sign(
-      { userId: user.id, username } as JwtPayload,
+      { userId, username } as JwtPayload,
       this.jwtSecret,
       { expiresIn: '24h' },
     );
-    return { token, userId: user.id };
+    return { token, userId };
   }
 
   verifyToken(token: string): JwtPayload | null {

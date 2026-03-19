@@ -16,25 +16,13 @@ function getRoomKey(roomId: number | string): string {
   return `room_${roomId}`;
 }
 
-interface JoinRoomPayload {
-  roomId: number;
-}
-
-interface SendMessagePayload {
-  roomId: number;
-  content: string;
-  senderName: string;
-}
-
-interface LeaveRoomPayload {
-  roomId: number;
-}
+interface JoinRoomPayload { roomId: number; }
+interface LeaveRoomPayload { roomId: number; }
+interface SendMessagePayload { roomId: number; content: string; }
 
 @WebSocketGateway({ cors: { origin: '*' } })
 export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
-  @WebSocketServer()
-  server: Server;
-
+  @WebSocketServer() server: Server;
   private readonly logger = new Logger(ChatGateway.name);
 
   constructor(
@@ -44,14 +32,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   handleConnection(client: Socket) {
     const token = client.handshake.auth?.token as string | undefined;
-    if (token) {
-      const payload = this.authService.verifyToken(token);
-      if (payload) {
-        client.data.userId = payload.userId;
-        client.data.username = payload.username;
-      }
-    }
-    this.logger.log(`Client connected: ${client.id}`);
+    if (!token) return client.disconnect(true);
+
+    const payload = this.authService.verifyToken(token);
+    if (!payload) return client.disconnect(true);
+
+    client.data.userId = payload.userId;
+    client.data.username = payload.username;
+    this.logger.log(`Client verified: ${client.id}`);
   }
 
   handleDisconnect(client: Socket) {
@@ -60,30 +48,25 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   @SubscribeMessage('joinRoom')
   handleJoinRoom(@MessageBody() data: JoinRoomPayload, @ConnectedSocket() client: Socket) {
+    if (!client.data.userId) return client.disconnect(true);
     client.join(getRoomKey(data.roomId));
-    this.logger.log(`Client ${client.id} joined room ${data.roomId}`);
   }
 
-  @SubscribeMessage('sendMessage')
-  async handleMessage(@MessageBody() data: SendMessagePayload, @ConnectedSocket() client: Socket) {
-    const userId = client.data.userId as number | undefined;
-    const username = (client.data.username as string) || data.senderName;
+@SubscribeMessage('sendMessage')
+async handleMessage(@MessageBody() data: SendMessagePayload, @ConnectedSocket() client: Socket) {
+  const userId = client.data.userId;
+  if (!userId) return client.emit('error', { message: 'Unauthorized' });
 
-    if (!userId) {
-      client.emit('error', { message: 'Authentication required' });
-      return;
-    }
-
-    const message = await this.chatService.saveMessage(
-      data.roomId,
-      userId,
-      data.content,
-      username,
-    );
+  const message = await this.chatService.saveMessage(
+    data.roomId,
+    userId,
+    data.content,
+    client.data.username 
+  );
 
     this.server.to(getRoomKey(data.roomId)).emit('newMessage', {
       ...message,
-      username,
+      username: client.data.username,
     });
   }
 

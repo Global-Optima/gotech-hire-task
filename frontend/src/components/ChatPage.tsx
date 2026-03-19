@@ -7,108 +7,106 @@ import MessageInput from './MessageInput';
 import CreateRoomForm from './CreateRoomForm';
 import Header from './Header';
 
-interface Room {
-  id: number;
-  name: string;
-  description?: string;
-}
-
-interface Message {
-  id: number;
-  roomId: number;
-  content: string;
-  username: string;
-  senderName: string;
-  createdAt: string;
-  userId: number;
-}
+interface Room { id: number; name: string; description?: string; }
+interface Message { id: number; roomId: number; content: string; username: string; senderName: string; createdAt: string; userId: number; }
 
 export default function ChatPage() {
   const { token, userId, username, apiUrl, logout } = useAuth();
   const { socket, isConnected } = useSocket();
-
+  
   const [rooms, setRooms] = useState<Room[]>([]);
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [showCreateRoom, setShowCreateRoom] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
 
   const selectedRoomRef = useRef<Room | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    selectedRoomRef.current = selectedRoom;
-  }, [selectedRoom]);
+  useEffect(() => { selectedRoomRef.current = selectedRoom; }, [selectedRoom]);
+
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
 
   useEffect(() => {
     fetchRooms();
-  }, []);
-
-  useEffect(() => {
-    const onNewMessage = (message: Message) => {
-      if (selectedRoomRef.current && message.roomId === selectedRoomRef.current.id) {
-        setMessages((prev) => [...prev, message]);
+    const onNewMessage = (msg: Message) => {
+      if (selectedRoomRef.current && msg.roomId === selectedRoomRef.current.id) {
+        setMessages((prev) => {
+          const newMessages = [...prev, msg];
+          setTimeout(scrollToBottom, 50); 
+          return newMessages;
+        });
       }
     };
-
     socket.on('newMessage', onNewMessage);
-
-    return () => {
-      socket.off('newMessage', onNewMessage);
-    };
+    return () => { socket.off('newMessage', onNewMessage); };
   }, [socket]);
 
   const fetchRooms = async () => {
-    const res = await fetch(`${apiUrl}/chat/rooms`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const data: Room[] = await res.json();
-    setRooms(data);
+    const res = await fetch(`${apiUrl}/chat/rooms`, { headers: { Authorization: `Bearer ${token}` } });
+    setRooms(await res.json());
   };
 
-  const fetchMessages = async (roomId: number, isLoadMore = false) => {
-      setLoadingMessages(true);
-      
+  const fetchMessages = useCallback(async (roomId: number, isLoadMore = false) => {
+    if (!isLoadMore && abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    abortControllerRef.current = new AbortController();
+
+    setLoadingMessages(true);
+    try {
+
       const cursor = isLoadMore && messages.length > 0 ? messages[0].id : null;
-      const url = `${apiUrl}/chat/rooms/${roomId}/messages?limit=50${cursor ? `&beforeId=${cursor}` : ''}`;
+      const limit = 50;
+      const url = `${apiUrl}/chat/rooms/${roomId}/messages?limit=${limit}${cursor ? `&beforeId=${cursor}` : ''}`;
 
-      const res = await fetch(url, {
-          headers: { Authorization: `Bearer ${token}` },
+      const res = await fetch(url, { 
+        headers: { Authorization: `Bearer ${token}` },
+        signal: abortControllerRef.current.signal 
       });
-      const data: Message[] = await res.json();
       
+      const data: Message[] = await res.json();
+
+
       if (isLoadMore) {
-          setMessages((prev) => [...data, ...prev]);
+        setMessages((prev) => [...data, ...prev]);
+        if (data.length < limit) setHasMore(false);
       } else {
-          setMessages(data); 
+        setMessages(data);
+        setHasMore(data.length === limit);
+        setTimeout(scrollToBottom, 50); 
       }
+
+    } catch (error: any) {
+      if (error.name !== 'AbortError') {
+        console.error('Fetch error:', error);
+      }
+    } finally {
       setLoadingMessages(false);
-  };
+    }
+  }, [apiUrl, token, messages]);
 
   const handleRoomSelect = (room: Room) => {
-    if (selectedRoom) {
-      socket.emit('leaveRoom', { roomId: selectedRoom.id });
-    }
+    if (selectedRoom) socket.emit('leaveRoom', { roomId: selectedRoom.id });
     setSelectedRoom(room);
     socket.emit('joinRoom', { roomId: room.id });
+    setMessages([]);
     fetchMessages(room.id);
   };
 
-  const handleSendMessage = useCallback((content: string) => {
-    if (!selectedRoomRef.current) return;
-    socket.emit('sendMessage', {
-      roomId: selectedRoomRef.current.id,
-      content,
-      senderName: username,
-    });
-  }, [socket, username]);
+  const handleSendMessage = useCallback((roomId: number, content: string) => {
+    socket.emit('sendMessage', { roomId, content });
+  }, [socket]);
 
   const handleCreateRoom = async (name: string, description: string) => {
     await fetch(`${apiUrl}/chat/rooms`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ name, description }),
     });
     setShowCreateRoom(false);
@@ -119,14 +117,11 @@ export default function ChatPage() {
     <div style={{ display: 'flex', height: '100vh', fontFamily: 'Arial, sans-serif' }}>
       <div style={{ width: '250px', borderRight: '1px solid #ddd', display: 'flex', flexDirection: 'column', padding: '10px', backgroundColor: '#f5f5f5' }}>
         <Header username={username} isConnected={isConnected} onLogout={logout} />
-
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
           <h3 style={{ margin: 0 }}>Rooms</h3>
-          <button onClick={() => setShowCreateRoom(!showCreateRoom)} style={{ fontSize: '20px', cursor: 'pointer', border: 'none', background: 'none' }}>+</button>
+          <button onClick={() => setShowCreateRoom(!showCreateRoom)} style={{ cursor: 'pointer' }}>+</button>
         </div>
-
         {showCreateRoom && <CreateRoomForm onCreateRoom={handleCreateRoom} />}
-
         <RoomList rooms={rooms} selectedRoom={selectedRoom} onSelectRoom={handleRoomSelect} />
       </div>
 
@@ -135,18 +130,25 @@ export default function ChatPage() {
           <>
             <div style={{ padding: '10px', borderBottom: '1px solid #ddd', backgroundColor: '#f9f9f9' }}>
               <h3 style={{ margin: 0 }}>#{selectedRoom.name}</h3>
-              {selectedRoom.description && <p style={{ margin: '5px 0 0', color: '#666', fontSize: '14px' }}>{selectedRoom.description}</p>}
             </div>
-
             <div style={{ flex: 1, overflowY: 'auto', padding: '10px' }}>
-              <MessageList messages={messages} currentUserId={userId!} loading={loadingMessages} />
-            </div>
+              {hasMore && (
+                <button onClick={() => fetchMessages(selectedRoom.id, true)} style={{ width: '100%', marginBottom: '10px' }}>
+                  {loadingMessages ? 'Loading...' : 'Load older messages'}
+                </button>
+              )}
+              <MessageList messages={messages} currentUserId={userId!} loading={false} />
+              
 
-            <MessageInput onSendMessage={handleSendMessage} />
+              <div ref={messagesEndRef} />
+            </div>
+            
+
+            <MessageInput roomId={selectedRoom.id} onSendMessage={handleSendMessage} />
           </>
         ) : (
           <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flex: 1 }}>
-            <p style={{ color: '#666' }}>Select a room to start chatting</p>
+            <p>Select a room to start chatting</p>
           </div>
         )}
       </div>

@@ -8,10 +8,6 @@ export class SendMessageDto {
   @MinLength(1)
   @MaxLength(2000)
   content: string;
-
-  @IsString()
-  @IsOptional()
-  senderName?: string;
 }
 
 export class CreateRoomDto {

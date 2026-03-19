@@ -41,12 +41,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     fetch(`${API_URL}/auth/me`, {
       headers: { Authorization: `Bearer ${token}` },
     })
-      .then((res) => res.json())
+      .then((res) => {
+        if (!res.ok) throw new Error('Unauthorized');
+        return res.json();
+      })
       .then((data) => {
         if (data.username) setUsername(data.username);
       })
-      .catch(() => {});
-  }, [token, userId]);
+      .catch(() => {
+        logout(); 
+      });
+  }, [token, userId, logout]);
 
   return (
     <AuthContext.Provider value={{ token, userId, username, apiUrl: API_URL, login, logout, setUsername }}>

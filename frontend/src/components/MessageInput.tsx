@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
 
 interface Props {
-  onSendMessage: (content: string) => void;
+  roomId: number; 
+  onSendMessage: (roomId: number, content: string) => void;
 }
 
-export default function MessageInput({ onSendMessage }: Props) {
+export default function MessageInput({ roomId, onSendMessage }: Props) {
   const [text, setText] = useState('');
 
   const handleSend = () => {
     if (!text.trim()) return;
-    onSendMessage(text);
+    onSendMessage(roomId, text);
     setText('');
   };
 
