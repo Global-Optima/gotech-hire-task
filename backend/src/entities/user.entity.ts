@@ -1,19 +1,21 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
 
+// User хранит учетные записи приложения.
 @Entity('users')
 export class User {
+  // Первичный ключ пользователя.
   @PrimaryGeneratedColumn()
   id: number;
 
+  // Username уникален и используется при логине.
   @Column({ unique: true })
-  username: string; // should have @Index() for query performance
+  username: string;
 
+  // Password содержит уже захешированное значение.
   @Column()
-  password: string; // should have @Exclude() to prevent accidental exposure
+  password: string;
 
-  @Column({ default: 'user' })
-  role: string; // should be an enum
-
+  // Время создания записи о пользователе.
   @CreateDateColumn()
   createdAt: Date;
 }

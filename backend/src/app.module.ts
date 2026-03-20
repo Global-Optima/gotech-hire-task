@@ -1,17 +1,18 @@
-import { Module } from '@nestjs/common';
+import { Module, NestModule, MiddlewareConsumer } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { AppController } from './app.controller';
-import { ChatController } from './chat.controller';
-import { AuthService } from './auth.service';
-import { ChatService } from './chat.service';
-import { ChatGateway } from './chat.gateway';
 import { User } from './entities/user.entity';
 import { Room } from './entities/room.entity';
 import { Message } from './entities/message.entity';
+import { AuthModule } from './auth/auth.module';
+import { ChatModule } from './chat/chat.module';
+import { UsersModule } from './users/users.module';
+import { LoggerMiddleware } from './logger.middleware';
 
+// Корневой модуль приложения собирает общую БД-конфигурацию и feature-модули.
 @Module({
   imports: [
     TypeOrmModule.forRoot({
+      // Подключение к Postgres берется из env, с локальными fallback-значениями для dev-сценария.
       type: 'postgres',
       host: process.env.DB_HOST || 'localhost',
       port: 5432,
@@ -21,9 +22,13 @@ import { Message } from './entities/message.entity';
       entities: [User, Room, Message],
       synchronize: true, // never use in production
     }),
-    TypeOrmModule.forFeature([User, Room, Message]),
+    AuthModule,
+    ChatModule,
+    UsersModule,
   ],
-  controllers: [AppController, ChatController],
-  providers: [AuthService, ChatService, ChatGateway],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(LoggerMiddleware).forRoutes('*');
+  }
+}
