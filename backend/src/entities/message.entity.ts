@@ -1,4 +1,6 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, ManyToOne, JoinColumn, Index } from 'typeorm';
+import { User } from './user.entity';
+import { Room } from './room.entity';
 
 @Entity('messages')
 export class Message {
@@ -6,17 +8,27 @@ export class Message {
   id: number;
 
   @Column()
-  room_id: number; // should be @ManyToOne(() => Room) with proper relation
+  @Index()
+  roomId: number;
 
   @Column()
-  user_id: number; // should be @ManyToOne(() => User) with proper relation
+  @Index()
+  userId: number;
 
   @Column('text')
   content: string;
 
   @Column({ nullable: true })
-  senderName: string; // camelCase mixed with snake_case above
+  senderName: string;
 
   @CreateDateColumn()
   createdAt: Date;
+
+  @ManyToOne(() => Room, (room) => room.messages, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'roomId' })
+  room: Room;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'userId' })
+  user: User;
 }
