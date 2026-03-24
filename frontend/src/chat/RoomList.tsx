@@ -1,5 +1,4 @@
 import React from 'react';
-import { Socket } from 'socket.io-client';
 
 interface Room {
   id: number;
@@ -7,18 +6,16 @@ interface Room {
   description?: string;
 }
 
+// RoomList отображает доступные комнаты и подсвечивает текущую выбранную.
 interface Props {
   rooms: Room[];
   selectedRoom: Room | null;
   onSelectRoom: (room: Room) => void;
-  token: string;        // received but only passed down
-  socket: Socket;       // received but only passed down
-  apiUrl: string;       // received but only passed down
 }
 
-export default function RoomList({ rooms, selectedRoom, onSelectRoom, token, socket, apiUrl }: Props) {
-  // FLAW: inline function defined in JSX
-  const renderRoom = (room: Room, index: number) => (
+export default function RoomList({ rooms, selectedRoom, onSelectRoom }: Props) {
+  // Отдельная функция рендера упрощает чтение JSX списка комнат.
+  const renderRoom = (room: Room) => (
     <div
       key={room.id}
       onClick={() => onSelectRoom(room)}
@@ -40,12 +37,14 @@ export default function RoomList({ rooms, selectedRoom, onSelectRoom, token, soc
   );
 
   if (rooms.length === 0) {
+    // Пустое состояние для нового пользователя без созданных комнат.
     return <p style={{ color: '#999', fontSize: '14px' }}>No rooms yet. Create one!</p>;
   }
 
   return (
+    // Список комнат скроллится внутри sidebar независимо от header и формы создания.
     <div style={{ flex: 1, overflowY: 'auto' }}>
-      {rooms.map((room, index) => renderRoom(room, index))}
+      {rooms.map((room) => renderRoom(room))}
     </div>
   );
 }
