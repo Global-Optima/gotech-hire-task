@@ -11,6 +11,7 @@ export class ChatController {
   constructor(private chatService: ChatService) {}
 
   // Комнаты можно получить отдельным GET-запросом.
+  @UseGuards(AuthGuard)
   @Get('rooms')
   async getRooms() {
     return this.chatService.getRooms();
@@ -24,6 +25,7 @@ export class ChatController {
   }
 
   // История сообщений поддерживает limit/offset для пагинации.
+  @UseGuards(AuthGuard)
   @Get('rooms/:roomId/messages')
   async getMessages(
     @Param('roomId') roomId: string,
