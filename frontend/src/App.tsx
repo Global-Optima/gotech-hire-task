@@ -1,48 +1,64 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { io } from 'socket.io-client';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { SocketProvider } from './contexts/SocketContext';
 import LoginPage from './components/LoginPage';
 import RegisterPage from './components/RegisterPage';
 import ChatPage from './components/ChatPage';
+import { ROUTES } from './constants';
 
-// FLAW: hardcoded URL (occurrence 1 of 4)
-const API_URL = 'http://localhost:3000';
+function AppRoutes(): JSX.Element {
+  const { isAuthenticated, loading } = useAuth();
 
-export default function App() {
-  const [token, setToken] = useState<string | null>(localStorage.getItem('token'));
-  const [userId, setUserId] = useState<number | null>(
-    localStorage.getItem('userId') ? parseInt(localStorage.getItem('userId')!) : null
-  );
-
-  // FLAW: socket created on every render, not in useRef
-  const socket = io('http://localhost:3000');
-
-  const handleLogin = (newToken: string, newUserId: number) => {
-    localStorage.setItem('token', newToken);
-    localStorage.setItem('userId', String(newUserId));
-    setToken(newToken);
-    setUserId(newUserId);
-  };
-
-  const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('userId');
-    setToken(null);
-    setUserId(null);
-  };
+  if (loading) {
+    return (
+      <div style={{ 
+        display: 'flex', 
+        justifyContent: 'center', 
+        alignItems: 'center', 
+        height: '100vh' 
+      }}>
+        Loading...
+      </div>
+    );
+  }
 
   return (
-    // No ErrorBoundary wrapping the app
-    <BrowserRouter>
-      <Routes>
-        <Route path="/login" element={token ? <Navigate to="/chat" /> : <LoginPage onLogin={handleLogin} />} />
-        <Route path="/register" element={token ? <Navigate to="/chat" /> : <RegisterPage onLogin={handleLogin} />} />
-        <Route
-          path="/chat"
-          element={token ? <ChatPage token={token} userId={userId!} socket={socket} apiUrl={API_URL} onLogout={handleLogout} /> : <Navigate to="/login" />}
-        />
-        <Route path="*" element={<Navigate to={token ? '/chat' : '/login'} />} />
-      </Routes>
-    </BrowserRouter>
+    <Routes>
+      <Route 
+        path={ROUTES.LOGIN} 
+        element={isAuthenticated ? <Navigate to={ROUTES.CHAT} /> : <LoginPage />} 
+      />
+      <Route 
+        path={ROUTES.REGISTER} 
+        element={isAuthenticated ? <Navigate to={ROUTES.CHAT} /> : <RegisterPage />} 
+      />
+      <Route
+        path={ROUTES.CHAT}
+        element={
+          isAuthenticated ? (
+            <SocketProvider>
+              <ChatPage />
+            </SocketProvider>
+          ) : (
+            <Navigate to={ROUTES.LOGIN} />
+          )
+        }
+      />
+      <Route 
+        path="*" 
+        element={<Navigate to={isAuthenticated ? ROUTES.CHAT : ROUTES.LOGIN} />} 
+      />
+    </Routes>
+  );
+}
+
+export default function App(): JSX.Element {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </AuthProvider>
   );
 }

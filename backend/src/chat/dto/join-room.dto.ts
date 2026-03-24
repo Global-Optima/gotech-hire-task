@@ -1,0 +1,11 @@
+import { IsNumber } from 'class-validator';
+
+export class JoinRoomDto {
+  @IsNumber()
+  roomId: number;
+}
+
+export class LeaveRoomDto {
+  @IsNumber()
+  roomId: number;
+}
