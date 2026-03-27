@@ -1,24 +1,14 @@
 import React from 'react';
-import { Socket } from 'socket.io-client';
-
-interface Room {
-  id: number;
-  name: string;
-  description?: string;
-}
+import { Room } from '../types/chat';
 
 interface Props {
   rooms: Room[];
   selectedRoom: Room | null;
   onSelectRoom: (room: Room) => void;
-  token: string;        // received but only passed down
-  socket: Socket;       // received but only passed down
-  apiUrl: string;       // received but only passed down
 }
 
-export default function RoomList({ rooms, selectedRoom, onSelectRoom, token, socket, apiUrl }: Props) {
-  // FLAW: inline function defined in JSX
-  const renderRoom = (room: Room, index: number) => (
+export default function RoomList({ rooms, selectedRoom, onSelectRoom }: Props) {
+  const renderRoom = (room: Room) => (
     <div
       key={room.id}
       onClick={() => onSelectRoom(room)}
@@ -45,7 +35,7 @@ export default function RoomList({ rooms, selectedRoom, onSelectRoom, token, soc
 
   return (
     <div style={{ flex: 1, overflowY: 'auto' }}>
-      {rooms.map((room, index) => renderRoom(room, index))}
+      {rooms.map((room) => renderRoom(room))}
     </div>
   );
 }
