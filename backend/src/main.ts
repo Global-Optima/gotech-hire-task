@@ -1,15 +1,21 @@
 import 'reflect-metadata';
+import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { corsOriginDelegate } from './common/cors';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  // TODO: restrict in production
-  app.enableCors({ origin: '*' });
+  app.enableCors({ origin: corsOriginDelegate });
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  );
 
-  // ValidationPipe intentionally not added
   await app.listen(3000);
-  console.log('Server running on port 3000');
 }
 bootstrap();
