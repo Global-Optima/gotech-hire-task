@@ -1,47 +1,65 @@
-import React, { useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { useMemo, useState } from 'react';
 import { io } from 'socket.io-client';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import LoginPage from './components/LoginPage';
 import RegisterPage from './components/RegisterPage';
 import ChatPage from './components/ChatPage';
-
-// FLAW: hardcoded URL (occurrence 1 of 4)
-const API_URL = 'http://localhost:3000';
+import { API_BASE_URL, ROUTES, STORAGE_KEYS } from './config';
 
 export default function App() {
-  const [token, setToken] = useState<string | null>(localStorage.getItem('token'));
-  const [userId, setUserId] = useState<number | null>(
-    localStorage.getItem('userId') ? parseInt(localStorage.getItem('userId')!) : null
-  );
+  const [token, setToken] = useState<string>(localStorage.getItem(STORAGE_KEYS.token) || '');
+  const [userId, setUserId] = useState<number>(Number(localStorage.getItem(STORAGE_KEYS.userId)) || 0);
 
-  // FLAW: socket created on every render, not in useRef
-  const socket = io('http://localhost:3000');
+  const socket = useMemo(() => {
+    if (!token) return null;
+    return io(API_BASE_URL, {
+      auth: { token },
+    });
+  }, [token]);
 
-  const handleLogin = (newToken: string, newUserId: number) => {
-    localStorage.setItem('token', newToken);
-    localStorage.setItem('userId', String(newUserId));
-    setToken(newToken);
-    setUserId(newUserId);
+  const handleLogin = (nextToken: string, nextUserId: number) => {
+    localStorage.setItem(STORAGE_KEYS.token, nextToken);
+    localStorage.setItem(STORAGE_KEYS.userId, String(nextUserId));
+    setToken(nextToken);
+    setUserId(nextUserId);
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('userId');
-    setToken(null);
-    setUserId(null);
+    localStorage.removeItem(STORAGE_KEYS.token);
+    localStorage.removeItem(STORAGE_KEYS.userId);
+    setToken('');
+    setUserId(0);
+    socket?.disconnect();
   };
 
   return (
-    // No ErrorBoundary wrapping the app
     <BrowserRouter>
       <Routes>
-        <Route path="/login" element={token ? <Navigate to="/chat" /> : <LoginPage onLogin={handleLogin} />} />
-        <Route path="/register" element={token ? <Navigate to="/chat" /> : <RegisterPage onLogin={handleLogin} />} />
         <Route
-          path="/chat"
-          element={token ? <ChatPage token={token} userId={userId!} socket={socket} apiUrl={API_URL} onLogout={handleLogout} /> : <Navigate to="/login" />}
+          path={ROUTES.login}
+          element={token ? <Navigate to={ROUTES.chat} replace /> : <LoginPage onLogin={handleLogin} />}
         />
-        <Route path="*" element={<Navigate to={token ? '/chat' : '/login'} />} />
+        <Route
+          path={ROUTES.register}
+          element={token ? <Navigate to={ROUTES.chat} replace /> : <RegisterPage onRegister={handleLogin} />}
+        />
+        <Route
+          path={ROUTES.chat}
+          element={
+            token && socket ? (
+              <ChatPage
+                token={token}
+                userId={userId}
+                socket={socket}
+                apiUrl={API_BASE_URL}
+                onLogout={handleLogout}
+              />
+            ) : (
+              <Navigate to={ROUTES.login} replace />
+            )
+          }
+        />
+        <Route path="*" element={<Navigate to={token ? ROUTES.chat : ROUTES.login} replace />} />
       </Routes>
     </BrowserRouter>
   );
