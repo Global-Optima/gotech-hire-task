@@ -1,47 +1,52 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { io } from 'socket.io-client';
-import LoginPage from './components/LoginPage';
-import RegisterPage from './components/RegisterPage';
-import ChatPage from './components/ChatPage';
-
-// FLAW: hardcoded URL (occurrence 1 of 4)
-const API_URL = 'http://localhost:3000';
+import LoginScreen from './screens/LoginScreen';
+import RegisterScreen from './screens/RegisterScreen';
+import ChatScreen from './screens/ChatScreen';
+import { useAuth } from './hooks/useAuth';
 
 export default function App() {
-  const [token, setToken] = useState<string | null>(localStorage.getItem('token'));
-  const [userId, setUserId] = useState<number | null>(
-    localStorage.getItem('userId') ? parseInt(localStorage.getItem('userId')!) : null
-  );
+  const { userId, username, logout, isLoading } = useAuth();
+  const isAuthenticated = !!(userId && username);
 
-  // FLAW: socket created on every render, not in useRef
-  const socket = io('http://localhost:3000');
-
-  const handleLogin = (newToken: string, newUserId: number) => {
-    localStorage.setItem('token', newToken);
-    localStorage.setItem('userId', String(newUserId));
-    setToken(newToken);
-    setUserId(newUserId);
-  };
-
-  const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('userId');
-    setToken(null);
-    setUserId(null);
-  };
+  if (isLoading) {
+    return (
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          height: '100vh',
+          color: 'white',
+        }}
+      >
+        Loading session...
+      </div>
+    );
+  }
 
   return (
-    // No ErrorBoundary wrapping the app
     <BrowserRouter>
       <Routes>
-        <Route path="/login" element={token ? <Navigate to="/chat" /> : <LoginPage onLogin={handleLogin} />} />
-        <Route path="/register" element={token ? <Navigate to="/chat" /> : <RegisterPage onLogin={handleLogin} />} />
+        <Route
+          path="/login"
+          element={isAuthenticated ? <Navigate to="/chat" replace /> : <LoginScreen />}
+        />
+        <Route
+          path="/register"
+          element={isAuthenticated ? <Navigate to="/chat" replace /> : <RegisterScreen />}
+        />
         <Route
           path="/chat"
-          element={token ? <ChatPage token={token} userId={userId!} socket={socket} apiUrl={API_URL} onLogout={handleLogout} /> : <Navigate to="/login" />}
+          element={
+            isAuthenticated ? (
+              <ChatScreen userId={userId!} username={username!} onLogout={logout} />
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
         />
-        <Route path="*" element={<Navigate to={token ? '/chat' : '/login'} />} />
+        <Route path="*" element={<Navigate to={isAuthenticated ? '/chat' : '/login'} replace />} />
       </Routes>
     </BrowserRouter>
   );

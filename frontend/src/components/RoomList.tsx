@@ -1,5 +1,4 @@
-import React from 'react';
-import { Socket } from 'socket.io-client';
+import React, { useState, useEffect, useRef } from 'react';
 
 interface Room {
   id: number;
@@ -7,45 +6,119 @@ interface Room {
   description?: string;
 }
 
+interface ContextMenu {
+  room: Room;
+  x: number;
+  y: number;
+}
+
 interface Props {
   rooms: Room[];
   selectedRoom: Room | null;
   onSelectRoom: (room: Room) => void;
-  token: string;        // received but only passed down
-  socket: Socket;       // received but only passed down
-  apiUrl: string;       // received but only passed down
+  onEditRoom: (room: Room) => void;
+  onDeleteRoom: (roomId: number) => void;
+  onLogout: () => void;
 }
 
-export default function RoomList({ rooms, selectedRoom, onSelectRoom, token, socket, apiUrl }: Props) {
-  // FLAW: inline function defined in JSX
-  const renderRoom = (room: Room, index: number) => (
-    <div
-      key={room.id}
-      onClick={() => onSelectRoom(room)}
-      style={{
-        padding: '8px',
-        cursor: 'pointer',
-        backgroundColor: selectedRoom?.id === room.id ? '#ddd' : 'transparent',
-        borderRadius: '4px',
-        marginBottom: '2px',
-      }}
-    >
-      <div style={{ fontWeight: 'bold' }}>#{room.name}</div>
-      {room.description && (
-        <div style={{ fontSize: '12px', color: '#666', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {room.description}
-        </div>
-      )}
-    </div>
-  );
+export default function RoomList({
+  rooms,
+  selectedRoom,
+  onSelectRoom,
+  onEditRoom,
+  onDeleteRoom,
+  onLogout,
+}: Props) {
+  const [contextMenu, setContextMenu] = useState<ContextMenu | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const dotsRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
 
-  if (rooms.length === 0) {
-    return <p style={{ color: '#999', fontSize: '14px' }}>No rooms yet. Create one!</p>;
-  }
+  const openMenu = (e: React.MouseEvent, room: Room) => {
+    e.stopPropagation();
+    const btn = dotsRefs.current.get(room.id);
+    if (btn) {
+      const rect = btn.getBoundingClientRect();
+      setContextMenu({ room, x: rect.right + 4, y: rect.top });
+    }
+  };
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setContextMenu(null);
+      }
+    };
+    if (contextMenu) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [contextMenu]);
 
   return (
-    <div style={{ flex: 1, overflowY: 'auto' }}>
-      {rooms.map((room, index) => renderRoom(room, index))}
+    <div className="room-list-wrapper">
+      <div className="room-list-container">
+        {rooms.length === 0 ? (
+          <p className="room-empty">No rooms yet. Create one!</p>
+        ) : (
+          rooms.map((room) => (
+            <div
+              key={room.id}
+              className={`room-item ${selectedRoom?.id === room.id ? 'selected' : 'unselected'}`}
+              onClick={() => onSelectRoom(room)}
+            >
+              <div className="room-item-content">
+                <div className="room-name">#{room.name}</div>
+                {room.description && <div className="room-desc">{room.description}</div>}
+              </div>
+              <button
+                ref={(el) => {
+                  if (el) dotsRefs.current.set(room.id, el);
+                  else dotsRefs.current.delete(room.id);
+                }}
+                className="room-dots-btn"
+                onClick={(e) => openMenu(e, room)}
+                title="Options"
+              >
+                ⋮
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="room-list-footer">
+        <button onClick={onLogout} className="room-logout-btn">
+          Logout
+        </button>
+      </div>
+
+      {contextMenu && (
+        <div
+          ref={menuRef}
+          className="context-menu"
+          style={{ top: contextMenu.y, left: contextMenu.x }}
+        >
+          <button
+            className="context-menu-item"
+            onClick={() => {
+              onEditRoom(contextMenu.room);
+              setContextMenu(null);
+            }}
+          >
+            Edit
+          </button>
+          <div className="context-menu-divider" />
+          <button
+            className="context-menu-item danger"
+            onClick={() => {
+              onDeleteRoom(contextMenu.room.id);
+              setContextMenu(null);
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      )}
     </div>
   );
 }

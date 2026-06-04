@@ -8,6 +8,8 @@
 node_modules/
 backend/node_modules/
 frontend/node_modules/
+frontend/package-lock.json
+backend/package-lock.json
 
 # Build output
 backend/dist/
@@ -17,3 +19,5 @@ frontend/dist/
 .dockerignore
 
 .claude
+backend/package-lock.json
+frontend/package-lock.json
